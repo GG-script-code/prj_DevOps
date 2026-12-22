@@ -1,0 +1,16 @@
+# Una pull request al mese per gruppo: la CI la verifica prima del merge
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: ["/frontend", "/backend"]
+    schedule: { interval: monthly }
+    groups:
+      npm: { patterns: ["*"] }
+
+  - package-ecosystem: docker
+    directories: ["/frontend", "/backend"]
+    schedule: { interval: monthly }
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule: { interval: monthly }

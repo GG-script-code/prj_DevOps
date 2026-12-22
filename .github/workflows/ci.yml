@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# La pipeline deve solo leggere il codice
+permissions:
+  contents: read
+
+# Un nuovo push sulla stessa pull request annulla la verifica precedente
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  quality:
+    name: Lint e test (${{ matrix.app }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      # Mostra l'esito di entrambe le parti anche se una fallisce
+      fail-fast: false
+      matrix:
+        app: [frontend, backend]
+    defaults:
+      run:
+        working-directory: ${{ matrix.app }}
+    steps:
+      - name: Checkout del codice
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup di Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ${{ matrix.app }}/package-lock.json
+
+      - name: Installazione delle dipendenze
+        run: npm ci
+
+      - name: Linting
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      - name: Vulnerabilità gravi nelle dipendenze
+        run: npm audit --audit-level=high
+
+  containers:
+    name: Build e verifica dei container
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Unisce i due file: stack completo con dati finti, senza chiave NYT
+      COMPOSE_FILE: docker-compose.yml:docker-compose.mock.yml
+    steps:
+      - name: Checkout del codice
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build delle immagini
+        run: docker compose build
+
+      - name: Avvio dello stack
+        run: docker compose up -d --wait --wait-timeout 60
+
+      - name: Verifica delle rotte
+        run: bash scripts/smoke-test.sh
+
+      - name: Il front end non deve contenere la chiave né chiamate dirette al NYT
+        run: |
+          docker compose cp frontend:/usr/share/nginx/html /tmp/html
+          if grep -rE 'api-key|NYT_API_KEY|api\.nytimes\.com' /tmp/html; then
+            echo "::error::Il bundle contiene riferimenti alla chiave NYT"
+            exit 1
+          fi
+
+      - name: Log dei container
+        if: failure()
+        run: docker compose logs
+
+      - name: Arresto dello stack
+        if: always()
+        run: docker compose down
