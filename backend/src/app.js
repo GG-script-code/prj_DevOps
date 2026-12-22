@@ -6,7 +6,7 @@ import { createNytClient } from './nytClient.js';
 export const SECTIONS = ['home', 'world', 'technology', 'science', 'arts'];
 const MAX_QUERY_LENGTH = 100;
 
-export function createApp(config, { log = console.log } = {}) {
+export function createApp(config, { log = console.log, captureError = () => {} } = {}) {
   const app = express();
   const nyt = createNytClient(config);
   const cache = createCache(config.cacheTtlMs);
@@ -38,6 +38,7 @@ export function createApp(config, { log = console.log } = {}) {
     res.set('Cache-Control', 'no-store').json({
       status: 'ok',
       environment: config.environment,
+      version: config.version || null,
       nytApiConfigured: Boolean(config.nytApiKey),
     });
   });
@@ -64,6 +65,13 @@ export function createApp(config, { log = console.log } = {}) {
     res.json({ articles });
   });
 
+  // Errore simulato, per verificare il monitoraggio senza toccare la produzione
+  if (config.environment !== 'production') {
+    app.get('/api/debug/error', () => {
+      throw new Error('Errore simulato per verificare il monitoraggio');
+    });
+  }
+
   app.use(() => {
     throw new ApiError(404, 'NOT_FOUND', 'Risorsa non trovata.');
   });
@@ -81,6 +89,7 @@ export function createApp(config, { log = console.log } = {}) {
           : new ApiError(500, 'INTERNAL_ERROR', 'Errore interno del server.');
       if (error.status === 500) log(JSON.stringify({ error: 'INTERNAL_ERROR', stack: err.stack }));
     }
+    if (error.status >= 500) captureError(err, { code: error.code, path: req.path });
     res.locals.errorCode = error.code;
     res.status(error.status).json({ error: { code: error.code, message: error.message } });
   });

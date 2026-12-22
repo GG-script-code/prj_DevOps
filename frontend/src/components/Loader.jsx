@@ -1,12 +1,28 @@
+import { useEffect, useState } from 'react';
 import styles from './Loader.module.css';
 
+const SLOW_AFTER_MS = 5000;
+
 export default function Loader() {
+  const [slow, setSlow] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
   return (
     <div
       className={styles.grid}
       aria-label="Caricamento articoli"
       role="status"
     >
+      {slow && (
+        <p className={styles.slow}>
+          Il server si sta avviando: può servire circa un minuto.
+        </p>
+      )}
+
       {/* Hero */}
       <div className={`${styles.skeleton} ${styles.hero}`}>
         <div className={styles.image} />

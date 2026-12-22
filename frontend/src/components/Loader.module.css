@@ -94,3 +94,10 @@
     grid-column: span 1;
   }
 }
+
+.slow {
+  grid-column: 1 / -1;
+  margin: 0;
+  text-align: center;
+  color: #666;
+}

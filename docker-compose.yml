@@ -29,6 +29,7 @@ services:
     environment:
       APP_ENV: ${APP_ENV:-development}
       NYT_API_KEY: ${NYT_API_KEY:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
       NYT_TIMEOUT_MS: ${NYT_TIMEOUT_MS:-}
       CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-}
 

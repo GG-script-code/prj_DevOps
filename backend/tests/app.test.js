@@ -16,6 +16,7 @@ const reply = (status, body) => (req, res) => res.writeHead(status).end(body);
 const fake = createFakeNyt();
 let servers = [];
 let logs = [];
+let captured = [];
 
 /** Avvia il back end vero, collegato al NYT finto, e restituisce una funzione per chiamarlo. */
 async function start(overrides = {}) {
@@ -28,7 +29,10 @@ async function start(overrides = {}) {
       cacheTtlMs: 60_000,
       ...overrides,
     },
-    { log: (line) => logs.push(line) },
+    {
+      log: (line) => logs.push(line),
+      captureError: (err, context) => captured.push({ err, ...context }),
+    },
   );
   const server = await listen(app);
   servers.push(server);
@@ -44,6 +48,7 @@ beforeEach(() => {
   fake.state.calls = 0;
   fake.state.respond = null;
   logs = [];
+  captured = [];
 });
 afterEach(async () => {
   await Promise.all(servers.map(close));
@@ -55,7 +60,7 @@ describe('GET /health', () => {
     const get = await start();
     const { status, body } = await get('/health');
     expect(status).toBe(200);
-    expect(body).toEqual({ status: 'ok', environment: 'development', nytApiConfigured: true });
+    expect(body).toEqual({ status: 'ok', environment: 'development', version: null, nytApiConfigured: true });
     expect(fake.state.calls).toBe(0);
   });
 
@@ -206,5 +211,37 @@ describe('sicurezza', () => {
     const malformed = await get('/api/news/%E0%A4%A');
     expect(malformed.status).toBe(400);
     expect(malformed.body.error.code).toBe('BAD_REQUEST');
+  });
+});
+
+describe('segnalazione degli errori', () => {
+  it('segnala gli errori del server con codice e percorso, senza il testo cercato', async () => {
+    const get = await start();
+    fake.state.respond = reply(500, 'guasto');
+    await get('/api/search?q=riservato');
+    expect(captured).toHaveLength(1);
+    expect(captured[0]).toMatchObject({ code: 'NYT_ERROR', path: '/api/search' });
+    expect(String(captured[0].err.stack)).not.toContain(FAKE_KEY);
+  });
+
+  it('non segnala gli errori del client', async () => {
+    const get = await start();
+    await get('/api/search');
+    await get('/api/news/inesistente');
+    expect(captured).toHaveLength(0);
+  });
+
+  it('simula un errore fuori dalla produzione', async () => {
+    const get = await start({ environment: 'staging' });
+    const { status, body } = await get('/api/debug/error');
+    expect(status).toBe(500);
+    expect(body.error.code).toBe('INTERNAL_ERROR');
+    expect(captured[0].err.message).toMatch('Errore simulato');
+  });
+
+  it('in produzione la route di simulazione non esiste', async () => {
+    const get = await start({ environment: 'production' });
+    expect((await get('/api/debug/error')).status).toBe(404);
+    expect(captured).toHaveLength(0);
   });
 });

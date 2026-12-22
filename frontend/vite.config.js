@@ -9,6 +9,8 @@ const proxy = {
 
 export default defineConfig({
   plugins: [react()],
+  // Permette a Sentry di mostrare il codice originale. Il repository è già pubblico
+  build: { sourcemap: true },
   server: { proxy },
   preview: { proxy },
   test: {

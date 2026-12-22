@@ -22,6 +22,9 @@ export function loadConfig(env = process.env) {
 
   return {
     environment,
+    // Render indica qui il commit pubblicato
+    version: env.RENDER_GIT_COMMIT || '',
+    sentryDsn: (env.SENTRY_DSN || '').trim(),
     port: positiveInteger('PORT', env.PORT, 3000),
     nytApiKey: (env.NYT_API_KEY || '').trim(),
     nytBaseUrl: 'https://api.nytimes.com/svc',
