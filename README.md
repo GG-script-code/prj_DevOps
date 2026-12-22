@@ -337,6 +337,7 @@ prj_DevOps/
 │   ├── dev/                  NYT finto, per i test e per l'uso senza chiave
 │   ├── tests/                test automatici
 │   └── Dockerfile
+├── docs/                     presentazione PDF, sorgente e screenshot
 ├── frontend/
 │   ├── public/               file statici
 │   ├── src/                  pagine, componenti, stato e client del back end, con i test
@@ -397,13 +398,13 @@ Difetti dell'applicazione originale corretti durante l'integrazione:
 | Esplorazione, tre ambienti, scelta degli strumenti | Documentato | Questo README |
 | Dockerfile e Docker Compose | Verificato in locale e su GitHub | Fase *Container* della pipeline |
 | `.env` mai committato | Verificato | Gitleaks e comandi in [Gestione dei segreti](#gestione-dei-segreti) |
-| Pipeline CI a ogni push su `main` | Verificata su GitHub | [Prima run riuscita](https://github.com/GG-script-code/prj_DevOps/actions/runs/51051432266) |
-| Pipeline rossa se il linting fallisce | Verificato in locale | Da ripetere su GitHub |
+| Pipeline CI a ogni push su `main` | Verificata su GitHub | [Run verde](https://github.com/GG-script-code/prj_DevOps/actions/runs/51157478982) |
+| Pipeline rossa se il linting fallisce | Verificato su GitHub | [Run rossa](https://github.com/GG-script-code/prj_DevOps/actions/runs/51157436564), con un errore voluto poi annullato con `git revert` |
 | GitHub Secrets | Da configurare | [Attivazione del deploy](#attivazione-del-deploy) |
 | Deploy automatico e URL pubblico | Implementato, non attivo | Script provati con servizi simulati |
 | Error tracking | Implementato, non attivo | Eventi verificati con un server di ricezione locale |
 | Uptime monitor | Da configurare | Richiede l'URL pubblico |
-| Presentazione PDF | Da preparare | Richiede gli screenshot dei servizi attivi |
+| Presentazione PDF | Preparata, da completare | [PDF](docs/Progetto%20DevOps%20di%20Giuseppe%20Gerardi.pdf). Mancano URL pubblico, run del CD e screenshot di UptimeRobot e Sentry |
 
 ## Limiti noti
 

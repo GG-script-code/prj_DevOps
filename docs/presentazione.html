@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Progetto DevOps di Giuseppe Gerardi</title>
+<!-- Sorgente del PDF. Per rigenerarlo: aprire in Chrome e stampare come PDF -->
+<style>
+@page { size: 297mm 167mm; margin: 0 }
+* { box-sizing: border-box }
+body { counter-reset: p; margin: 0; font: 12.5pt/1.45 "Segoe UI", Arial, sans-serif; color: #121212 }
+section { counter-increment: p; width: 297mm; height: 167mm; padding: 13mm 17mm 12mm; page-break-after: always; position: relative; overflow: hidden }
+section:last-child { page-break-after: auto }
+section::after { content: counter(p); position: absolute; right: 17mm; bottom: 7mm; font-size: 9pt; color: #767676 }
+h1, h2 { font-family: Georgia, serif; line-height: 1.15; margin: 0 }
+h1 { font-size: 40pt } h2 { font-size: 24pt; margin-bottom: 6mm }
+p { margin: 0 0 3.5mm; max-width: 235mm }
+a { color: #a00f26 }
+table { border-collapse: collapse; width: 100%; font-size: 11.5pt }
+th { text-align: left; border-bottom: 1.5pt solid #121212; padding: 1.6mm 3mm 1.6mm 0 }
+td { border-bottom: .5pt solid #d6d6d6; padding: 1.8mm 3mm 1.8mm 0; vertical-align: top }
+td:first-child { font-weight: 600; white-space: nowrap }
+img { border: .5pt solid #cfcfcf; display: block }
+.cover { background: #121212; color: #fff; display: flex; flex-direction: column; justify-content: center }
+.cover a { color: #ffb3bf } .cover p { font-size: 15pt; margin-top: 7mm }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm }
+.shot { display: grid; grid-template-columns: 158mm 1fr; gap: 9mm; align-items: start }
+.shot img { width: 158mm }
+.flow { display: flex; align-items: stretch; gap: 3mm; margin: 2mm 0 7mm }
+.flow div { flex: 1; border: 1pt solid #121212; padding: 3.5mm; font-size: 11pt }
+.flow b { display: block; font-size: 12.5pt } .flow i { align-self: center; font-style: normal; font-size: 17pt }
+.open { color: #a00f26; font-weight: 600 }
+code { font: 10.5pt Consolas, monospace; background: #f2f2f2; padding: .3mm 1.2mm }
+</style>
+</head>
+<body>
+
+<section class="cover">
+<h1>Progetto DevOps<br>di Giuseppe Gerardi</h1>
+<p>Dall'ambiente locale al deploy automatico di NYT News Reader<br>Master start2impact, modulo 22. DevOps</p>
+<p><a href="https://github.com/GG-script-code/prj_DevOps">github.com/GG-script-code/prj_DevOps</a></p>
+</section>
+
+<section>
+<h2>L'applicazione e i tre ambienti</h2>
+<div class="shot">
+<img src="img/app-locale.png" alt="Home dell'app in locale con notizie di prova">
+<div>
+<p><b>NYT News Reader</b> mostra le notizie del New York Times per sezione e permette di cercarle. Front end React, back end Express.</p>
+<p>È adatta al progetto perché ha una build, test automatici e una chiave API reale da proteggere.</p>
+<p><b>Development:</b> Docker Compose in locale.<br><b>Staging:</b> prova di ogni versione.<br><b>Production:</b> app pubblica.</p>
+<p style="font-size:10pt;color:#555">Nell'immagine: ambiente locale con dati finti.</p>
+</div></div>
+</section>
+
+<section>
+<h2>La chiave resta sul server, il browser vede un solo indirizzo</h2>
+<div class="flow">
+<div><b>Browser</b>Chiama solo <code>/api</code></div><i>→</i>
+<div><b>Front end</b>Nginx in locale, Netlify online</div><i>→</i>
+<div><b>Back end</b>Express in Docker, su Render online</div><i>→</i>
+<div><b>API NYT</b>Riceve la chiave dal server</div>
+</div>
+<table>
+<tr><th>Scelta</th><th>Motivazione</th></tr>
+<tr><td>Back end dedicato</td><td>Tutto ciò che entra nella build di un front end è pubblico: la chiave non può stare lì</td></tr>
+<tr><td>Stesso percorso ovunque</td><td>Il codice non cambia tra gli ambienti e non serve configurare CORS</td></tr>
+<tr><td>Cache di 5 minuti</td><td>Meno richieste al NYT, senza aggiungere un database</td></tr>
+<tr><td>Niente Kubernetes o registry</td><td>La traccia non li richiede e due container non ne hanno bisogno</td></tr>
+</table>
+</section>
+
+<section>
+<h2>Strumenti scelti e perché</h2>
+<table>
+<tr><th>Ambito</th><th>Strumento</th><th>Motivazione</th></tr>
+<tr><td>CI/CD</td><td>GitHub Actions</td><td>Il codice è già su GitHub. GitLab CI richiederebbe una seconda piattaforma</td></tr>
+<tr><td>Container</td><td>Docker, Nginx, Compose</td><td>Ambiente riproducibile, avviato con un solo comando</td></tr>
+<tr><td>Front end</td><td>Netlify</td><td>Anteprime per lo staging e inoltro di <code>/api</code>, che GitHub Pages non offre</td></tr>
+<tr><td>Back end</td><td>Render</td><td>Esegue la stessa immagine Docker provata in locale, con un piano gratuito</td></tr>
+<tr><td>Uptime</td><td>UptimeRobot</td><td>Controlla dall'esterno ogni 5 minuti e avvisa via email, senza carta</td></tr>
+<tr><td>Errori</td><td>Sentry</td><td>Raggruppa gli errori con stack trace, ambiente e versione</td></tr>
+<tr><td>Sicurezza</td><td>Gitleaks, Trivy</td><td>Segreti nella cronologia e vulnerabilità nelle immagini</td></tr>
+</table>
+</section>
+
+<section>
+<h2>Containerizzazione: tutto parte con un comando</h2>
+<p><code>docker compose -f docker-compose.yml -f docker-compose.mock.yml up --build -d --wait</code></p>
+<div class="two" style="margin-top:6mm">
+<div>
+<p><b>Front end in due fasi.</b> Node.js compila, Nginx serve i file statici. Node.js e dipendenze non finiscono nell'immagine.</p>
+<p><b>Back end essenziale.</b> Solo dipendenze di produzione, senza npm. Non è esposto all'esterno.</p>
+<p><b>Avvio ordinato.</b> Il front end parte quando il back end risponde a <code>/health</code>.</p>
+</div>
+<div>
+<p><b>Privilegi minimi.</b> Utenti non root, file system in sola lettura, nessun privilegio aggiuntivo.</p>
+<p><b>Modalità mock.</b> Dati finti, per provare l'app senza chiave. Il codice di prova non entra nell'immagine.</p>
+<p><b>Verificato:</b> 8 rotte su 8, arresto ordinato di entrambi i container, porta del back end chiusa.</p>
+</div></div>
+</section>
+
+<section>
+<h2>Sicurezza e gestione dei segreti</h2>
+<table>
+<tr><th>Controllo</th><th>Come è stato verificato</th><th>Esito</th></tr>
+<tr><td>Cronologia Git</td><td>Gitleaks su tutti i commit, in locale e a ogni run</td><td>Nessun segreto</td></tr>
+<tr><td>File .env</td><td>Escluso prima del primo commit, versionato solo l'esempio</td><td>Mai committato</td></tr>
+<tr><td>Immagini e front end</td><td>Build con una chiave fittizia, poi ricerca nei file</td><td>Assente</td></tr>
+<tr><td>Log</td><td>Log dei container avviati con la chiave fittizia. La CI non usa segreti</td><td>Assente</td></tr>
+<tr><td>Eventi di errore</td><td>Server di ricezione locale al posto di Sentry</td><td>Né chiave né testo cercato</td></tr>
+<tr><td>Dipendenze e immagini</td><td>npm audit e Trivy, gravità alta e critica</td><td>0 correggibili</td></tr>
+<tr><td>GitHub Secrets</td><td>Workflow pronti a leggerli, separati per ambiente</td><td class="open">Da inserire</td></tr>
+</table>
+</section>
+
+<section>
+<h2>CI: ogni push su main viene verificato</h2>
+<div class="shot">
+<img src="img/ci-verde.png" alt="Run verde su GitHub Actions">
+<div>
+<p>Quattro job: ricerca di segreti, lint, test e build di front end e back end, infine container.</p>
+<p>I container vengono costruiti, scansionati, avviati e provati sulle rotte reali.</p>
+<p>22 test per il front end, 39 per il back end.</p>
+<p>Staging e Production sono saltati perché il deploy non è ancora attivo.</p>
+<p><a href="https://github.com/GG-script-code/prj_DevOps/actions/runs/51157478982">Run verde 51157478982</a></p>
+</div></div>
+</section>
+
+<section>
+<h2>Un errore di linting ferma tutto</h2>
+<div class="shot">
+<img src="img/ci-rossa.png" alt="Run rossa su GitHub Actions">
+<div>
+<p>Prova voluta: una variabile inutilizzata nel codice.</p>
+<p>Il job del front end fallisce. Container, staging e production non partono.</p>
+<p>L'errore è stato annullato con <code>git revert</code>, la stessa procedura prevista per tornare a una versione precedente. La run successiva è verde.</p>
+<p><a href="https://github.com/GG-script-code/prj_DevOps/actions/runs/51157436564">Run rossa 51157436564</a></p>
+</div></div>
+</section>
+
+<section>
+<h2>CD: in produzione solo dopo la prova in staging</h2>
+<div class="flow">
+<div><b>CI superata</b>Solo push su main</div><i>→</i>
+<div><b>Deploy staging</b>Back end e front end</div><i>→</i>
+<div><b>Prova online</b>Pagine, API, versione</div><i>→</i>
+<div><b>Deploy production</b>Stessi passi e stessa prova</div>
+</div>
+<p><b>Fallimenti:</b> se Render non pubblica la nuova versione entro 15 minuti, la pipeline si ferma e resta attiva la precedente.</p>
+<p><b>Limite gestito:</b> Render gratuito si sospende e riparte in circa un minuto, ma Netlify interrompe le richieste dopo 26 secondi. Il front end riprova per 90 secondi e avvisa l'utente.</p>
+<p><b>Verificato in locale:</b> script con un Render simulato (successo, rifiuto, timeout) e regole nell'emulatore di Netlify, 8 rotte su 8.</p>
+<p class="open">Da completare: URL pubblico e link alla run del CD, dopo la creazione degli account.</p>
+</section>
+
+<section>
+<h2>Monitoraggio: sapere se è giù e perché</h2>
+<table>
+<tr><th>Alert</th><th>Significato</th><th>Prima azione</th></tr>
+<tr><td>UptimeRobot: sito giù</td><td>Le pagine non si aprono</td><td>Controllare l'ultimo deploy Netlify</td></tr>
+<tr><td>UptimeRobot: solo /health giù</td><td>Pagine attive, notizie assenti</td><td>Controllare i log di Render</td></tr>
+<tr><td>Sentry: INTERNAL_ERROR</td><td>Errore nel nostro codice</td><td>Leggere lo stack trace, eventualmente tornare indietro</td></tr>
+<tr><td>Sentry: NYT_KEY_REJECTED</td><td>Chiave non valida</td><td>Aggiornarla su Render</td></tr>
+<tr><td>Sentry: NYT_TIMEOUT</td><td>Il NYT è lento</td><td>Nessuna, se l'evento è isolato</td></tr>
+</table>
+<p style="margin-top:6mm"><b>Errore simulato:</b> in staging la route <code>/api/debug/error</code> genera un errore 500. In produzione non esiste. In locale gli eventi di front end e back end sono stati ricevuti correttamente da un server di prova.</p>
+<p class="open">Da completare: screenshot di UptimeRobot e di Sentry con un evento reale.</p>
+</section>
+
+<section>
+<h2>Stato dei requisiti al 22 dicembre 2026</h2>
+<table>
+<tr><th>Requisito</th><th>Stato</th></tr>
+<tr><td>Esplorazione, ambienti, strumenti</td><td>Completato</td></tr>
+<tr><td>Dockerfile e Docker Compose</td><td>Completato, verificato in locale e su GitHub</td></tr>
+<tr><td>Segreti fuori dal repository</td><td>Completato, verificato sull'intera cronologia</td></tr>
+<tr><td>CI con lint e build, run verde e rossa</td><td>Completato, verificato su GitHub</td></tr>
+<tr><td>GitHub Secrets</td><td class="open">Da configurare</td></tr>
+<tr><td>CD e URL pubblico</td><td class="open">Implementato, da attivare</td></tr>
+<tr><td>Error tracking</td><td class="open">Implementato, da attivare</td></tr>
+<tr><td>Uptime monitor</td><td class="open">Da configurare sull'URL pubblico</td></tr>
+</table>
+</section>
+</body>
+</html>
