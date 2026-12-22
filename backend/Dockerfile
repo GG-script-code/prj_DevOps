@@ -1,4 +1,4 @@
-FROM node:24-alpine
+FROM node:26-alpine
 # Correzioni di sicurezza uscite dopo la pubblicazione dell'immagine base
 RUN apk upgrade --no-cache
 ENV NODE_ENV=production
