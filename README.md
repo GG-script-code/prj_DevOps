@@ -4,14 +4,16 @@ Ciclo DevOps completo per una web app: dall'ambiente locale al deploy pubblico, 
 
 Progetto del modulo **22. DevOps** del Master start2impact. Autore: Giuseppe Gerardi.
 
-> **Stato: Fase 2, applicazione integrata.** Front end e back end funzionano in locale. Container, pipeline, deploy e monitoraggio sono pianificati, non ancora realizzati.
+> **Stato: Fase 3, ambiente Docker completo.** L'intera applicazione si avvia con un comando. La pipeline CI è scritta e provata in locale, ma non ancora eseguita su GitHub. Deploy e monitoraggio sono pianificati.
 
 ## Indice
 
 - [Obiettivi](#obiettivi)
 - [Applicazione di riferimento](#applicazione-di-riferimento)
-- [Avvio locale](#avvio-locale)
+- [Avvio con Docker](#avvio-con-docker)
+- [Sviluppo senza Docker](#sviluppo-senza-docker)
 - [Test e verifiche](#test-e-verifiche)
+- [Pipeline CI](#pipeline-ci)
 - [API del back end](#api-del-back-end)
 - [Architettura](#architettura)
 - [Ambienti](#ambienti)
@@ -20,6 +22,7 @@ Progetto del modulo **22. DevOps** del Master start2impact. Autore: Giuseppe Ger
 - [Configurazione](#configurazione)
 - [Struttura del repository](#struttura-del-repository)
 - [Decisioni tecniche](#decisioni-tecniche)
+- [Risoluzione dei problemi](#risoluzione-dei-problemi)
 - [Roadmap](#roadmap)
 - [Limiti noti](#limiti-noti)
 
@@ -42,9 +45,58 @@ Progetto del modulo **22. DevOps** del Master start2impact. Autore: Giuseppe Ger
 
 **Provenienza:** il front end deriva da [nyt-news-reader-react](https://github.com/GG-script-code/nyt-news-reader-react) (commit `308d157`), sviluppato dallo stesso autore per il modulo React del Master. Il back end è stato scritto per questo progetto. Le notizie sono © The New York Times Company e l'app ne indica la fonte in fondo a ogni pagina.
 
-## Avvio locale
+## Avvio con Docker
 
-Requisiti: Node.js 24 o superiore. Per le notizie reali serve anche una [chiave API del NYT](https://developer.nytimes.com/get-started), gratuita.
+Requisito: Docker con Docker Compose v2 (per esempio Docker Desktop). Node.js non serve.
+
+**Modalità mock: dati finti, nessuna chiave richiesta.** È il modo più rapido per provare l'applicazione:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.mock.yml up --build -d --wait
+```
+
+Apri `http://localhost:8080`. Il comando termina quando entrambi i container sono pronti.
+
+**Notizie reali.** Copia `.env.example` in `.env`, inserisci la chiave in `NYT_API_KEY` e avvia:
+
+```bash
+docker compose up --build -d --wait
+```
+
+### Comandi utili
+
+| Operazione | Comando |
+|---|---|
+| Costruire le immagini | `docker compose build` |
+| Stato dei container | `docker compose ps` |
+| Log in tempo reale | `docker compose logs -f` |
+| Stato del back end | `curl http://localhost:8080/health` |
+| Verifica automatica (modalità mock, da Bash o Git Bash) | `bash scripts/smoke-test.sh` |
+| Arresto e rimozione dei container | `docker compose down` |
+
+### Architettura Docker
+
+```text
+                 rete privata di Compose
+Browser ──► frontend (Nginx, :8080) ──► backend (Express, :3000) ──► API NYT o NYT finto
+            file statici, /api, /health   chiave e cache
+```
+
+| Container | Ruolo | Immagine |
+|---|---|---|
+| `frontend` | Serve i file statici e inoltra `/api` e `/health` al back end. È l'unico raggiungibile, solo da questo computer | Due fasi: Node.js compila, Nginx serve. Node.js e dipendenze non finiscono nell'immagine |
+| `backend` | Chiama il NYT con la chiave e conserva la cache in memoria | Node.js con le sole dipendenze di produzione, senza npm |
+
+- **Avvio ordinato:** il front end parte quando il back end risponde a `/health`.
+- **Sicurezza:** i processi non sono root, non hanno privilegi aggiuntivi e il file system è in sola lettura. Gli aggiornamenti di sicurezza del sistema sono applicati durante la build.
+- **Segreti:** la chiave arriva al solo back end all'avvio. `.dockerignore` esclude i file `.env` dalla build.
+- **Arresto ordinato:** Nginx e Node.js ricevono direttamente i segnali di Docker e si chiudono senza essere forzati.
+- **Nessun volume:** la cache dura pochi minuti e può andare persa a ogni riavvio.
+- **Modalità mock:** usa la stessa immagine del back end. Il codice di prova è montato dall'esterno, quindi non arriva in produzione.
+
+## Sviluppo senza Docker
+
+Utile per vedere subito le modifiche al codice. Requisito: Node.js 24 o superiore. Per le notizie reali serve anche una [chiave API del NYT](https://developer.nytimes.com/get-started), gratuita.
 
 Installa le dipendenze, dalla cartella principale:
 
@@ -87,6 +139,17 @@ Dopo la build, verifica che il front end non contenga la chiave né chiamate dir
 ```bash
 grep -rE "api-key|NYT_API_KEY|api\.nytimes\.com" frontend/dist
 ```
+
+## Pipeline CI
+
+Il workflow [`ci.yml`](.github/workflows/ci.yml) parte a ogni push su `main` e a ogni pull request verso `main`:
+
+1. **Lint e test**, in parallelo per front end e back end, con controllo delle vulnerabilità gravi nelle dipendenze.
+2. **Container**, solo se il passo precedente riesce: costruisce le immagini, avvia lo stack in modalità mock, prova le rotte e controlla che il front end non contenga riferimenti alla chiave.
+
+Se il linting o un test fallisce, la pipeline diventa rossa e i container non vengono costruiti. La CI non usa segreti: quelli per il deploy serviranno dalla Fase 5.
+
+[Dependabot](.github/dependabot.yml) propone ogni mese gli aggiornamenti di librerie, immagini base e action con una pull request, verificata dalla stessa pipeline.
 
 ## API del back end
 
@@ -191,15 +254,17 @@ git check-ignore -v .env
 
 ## Configurazione
 
-Le variabili servono solo al back end, che le controlla all'avvio e si ferma se un valore non è valido.
+Le prime cinque variabili configurano il back end, che le controlla all'avvio e si ferma se un valore non è valido. Le ultime due riguardano solo Docker Compose.
 
 | Variabile | Predefinito | Development | Staging | Production |
 |---|---|---|---|---|
 | `APP_ENV` | `development` | `development` | `staging` | `production` |
 | `NYT_API_KEY` | nessuno | `.env` locale | Pannello Render | Pannello Render |
-| `PORT` | `3000` | `3000` | Assegnata da Render | Assegnata da Render |
+| `PORT` | `3000` | `3000`, fissa nei container | Assegnata da Render | Assegnata da Render |
 | `NYT_TIMEOUT_MS` | `6000` | Predefinito | Predefinito | Predefinito |
 | `CACHE_TTL_SECONDS` | `300` | Predefinito | Predefinito | Predefinito |
+| `WEB_PORT` | `8080` | Porta dell'app sul computer | Non usata | Non usata |
+| `DOCKER_SUBNET` | `10.89.42.0/28` | Rete interna dei container | Non usata | Non usata |
 
 La colonna Staging vale per un back end dedicato. Finché le anteprime usano quello di produzione (vedi [Limiti noti](#limiti-noti)), l'ambiente dichiarato da `/health` è `production`.
 
@@ -207,14 +272,21 @@ La colonna Staging vale per un back end dedicato. Finché le anteprime usano que
 
 ```text
 prj_DevOps/
-├── .env.example      nomi delle variabili, senza valori reali
+├── .github/                  pipeline CI e Dependabot
+├── backend/
+│   ├── src/                  server, configurazione, cache e client NYT
+│   ├── dev/                  NYT finto, per i test e per l'uso senza chiave
+│   ├── tests/                test automatici
+│   └── Dockerfile
 ├── frontend/
-│   ├── public/       file statici e regola di routing per Netlify
-│   └── src/          pagine, componenti, stato e client del back end, con i test accanto
-└── backend/
-    ├── src/          server, configurazione, cache e client NYT
-    ├── dev/          NYT finto, per i test e per l'uso senza chiave
-    └── tests/        test automatici
+│   ├── public/               file statici e regola di routing per Netlify
+│   ├── src/                  pagine, componenti, stato e client del back end, con i test
+│   ├── nginx.conf            file statici e inoltro verso il back end
+│   └── Dockerfile
+├── scripts/smoke-test.sh     verifica dello stack avviato, in locale e nella CI
+├── docker-compose.yml        stack completo
+├── docker-compose.mock.yml   variante con dati finti
+└── .env.example              nomi delle variabili, senza valori reali
 ```
 
 ## Decisioni tecniche
@@ -228,6 +300,8 @@ prj_DevOps/
 | Cache in memoria per 5 minuti | Riduce le richieste senza aggiungere un database. Se il NYT non risponde, restituisce gli ultimi dati noti |
 | `/health` non controlla il NYT | Un guasto del NYT non deve risultare come un nostro disservizio, né consumare richieste |
 | Log senza testo cercato e senza URL del NYT | Il NYT vuole la chiave nell'URL: registrarlo la esporrebbe |
+| Nginx davanti al back end | Il browser usa un solo indirizzo, come in produzione: niente CORS e back end non esposto |
+| Immagine `nginx` ufficiale, configurata senza root | È quella del corso ed è aggiornata più spesso della variante `nginx-unprivileged`, che al momento della scelta conteneva vulnerabilità già corrette |
 | Node.js 24 invece della versione 20 degli esempi del corso | Le versioni di Vitest e jsdom in uso non supportano Node.js 20 |
 
 Difetti dell'applicazione originale corretti durante l'integrazione:
@@ -237,6 +311,19 @@ Difetti dell'applicazione originale corretti durante l'integrazione:
 - un clic sulla sezione già aperta lasciava la pagina in caricamento;
 - una risposta lenta poteva sostituire quella della sezione scelta dopo.
 
+## Risoluzione dei problemi
+
+| Problema | Soluzione |
+|---|---|
+| `port is already allocated` | Un altro programma usa la porta 8080: imposta `WEB_PORT=8081` nel file `.env` e apri quella porta |
+| `Pool overlaps with other one on this address space` | L'intervallo di rete è già in uso: imposta `DOCKER_SUBNET` nel file `.env`, per esempio `10.89.43.0/28` |
+| "manca la chiave API sul server" | Imposta `NYT_API_KEY` nel file `.env` e ripeti il comando di avvio, oppure usa la modalità mock |
+| "Il servizio notizie non è al momento disponibile" | Cerca il codice di errore in `docker compose logs backend`: `NYT_KEY_REJECTED` indica una chiave non valida |
+| Compaiono notizie di prova | È attiva la modalità mock: avvia con il solo `docker compose up -d --wait` |
+| Le modifiche al codice non si vedono | Aggiungi `--build` al comando di avvio |
+
+`docker compose config` mostra anche il valore della chiave: non condividerne l'output.
+
 ## Roadmap
 
 Ogni fase viene verificata e approvata prima di passare alla successiva.
@@ -245,7 +332,7 @@ Ogni fase viene verificata e approvata prima di passare alla successiva.
 |---|---|---|
 | **1. Base** *(completata)* | Repository, regole sui segreti, README di pianificazione | `.env` è escluso prima del primo commit e il README copre lo step di esplorazione |
 | **2. Applicazione** *(completata)* | Front end integrato, back end minimo | Linting e test superati, nessuna chiave nel front end |
-| **3. Container** | Dockerfile, `docker-compose.yml`, comandi documentati | L'intera applicazione si avvia in locale con un comando |
+| **3. Container** *(completata)* | Dockerfile, `docker-compose.yml`, comandi documentati | L'intera applicazione si avvia in locale con un comando |
 | **4. Segreti e CI** | GitHub Secrets, pipeline con linting, test e build | Una run fallita per il linting e una riuscita; nessun segreto nei log |
 | **5. CD** | Deploy automatico, anteprime, URL pubblico | Un push su `main` aggiorna la produzione senza interventi |
 | **6. Monitoraggio** | UptimeRobot, Sentry, guida agli alert | Monitor attivo ed errore simulato registrato |
