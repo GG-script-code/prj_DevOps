@@ -1,4 +1,4 @@
-name: CI
+name: CI/CD
 
 on:
   push:
@@ -16,6 +16,23 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  secrets:
+    name: Ricerca di segreti
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout con tutta la cronologia
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Gitleaks
+        run: >
+          docker run --rm -v "$PWD:/repo:ro"
+          zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git /repo --redact --no-banner
+
   quality:
     name: Lint e test (${{ matrix.app }})
     runs-on: ubuntu-latest
@@ -50,12 +67,15 @@ jobs:
       - name: Test
         run: npm test
 
+      - name: Build (solo front end)
+        run: npm run build --if-present
+
       - name: Vulnerabilità gravi nelle dipendenze
         run: npm audit --audit-level=high
 
   containers:
     name: Build e verifica dei container
-    needs: quality
+    needs: [secrets, quality]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -69,6 +89,16 @@ jobs:
 
       - name: Build delle immagini
         run: docker compose build
+
+      # Solo problemi gravi per cui esiste già una correzione
+      - name: Vulnerabilità nelle immagini
+        run: |
+          for image in frontend backend; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP/trivy:/root/.cache" \
+              aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+              image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --quiet \
+              "nyt-news-reader-$image:local"
+          done
 
       - name: Avvio dello stack
         run: docker compose up -d --wait --wait-timeout 60
@@ -91,3 +121,22 @@ jobs:
       - name: Arresto dello stack
         if: always()
         run: docker compose down
+
+  # Il deploy parte solo da main e solo se tutti i controlli precedenti sono riusciti.
+  # DEPLOY_ENABLED è una variabile del repository: permette di sospendere i rilasci.
+  staging:
+    name: Staging
+    needs: containers
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.DEPLOY_ENABLED == 'true'
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: staging
+    secrets: inherit
+
+  production:
+    name: Production
+    needs: staging
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: production
+    secrets: inherit

@@ -1,0 +1,38 @@
+# Blueprint di Render: crea i due back end, uno per ambiente, dalla stessa immagine Docker.
+# Documentazione: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: nyt-news-reader-staging
+    runtime: docker
+    rootDir: backend
+    plan: free
+    region: frankfurt
+    branch: main
+    healthCheckPath: /health
+    # Il deploy parte solo da GitHub Actions, dopo la CI
+    autoDeployTrigger: "off"
+    envVars:
+      - key: APP_ENV
+        value: staging
+      # sync: false = il valore si inserisce nel pannello di Render, non qui
+      - key: NYT_API_KEY
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
+
+  - type: web
+    name: nyt-news-reader-production
+    runtime: docker
+    rootDir: backend
+    plan: free
+    region: frankfurt
+    branch: main
+    healthCheckPath: /health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: NYT_API_KEY
+        sync: false
+      - key: SENTRY_DSN
+        sync: false

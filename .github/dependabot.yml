@@ -10,6 +10,13 @@ updates:
   - package-ecosystem: docker
     directories: ["/frontend", "/backend"]
     schedule: { interval: monthly }
+    ignore:
+      # Node.js si aggiorna insieme alla CI, a mano
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
+      # Le versioni dispari di Nginx (1.31) sono di sviluppo: si resta sulla stabile
+      - dependency-name: nginx
+        update-types: ["version-update:semver-minor"]
 
   - package-ecosystem: github-actions
     directory: "/"
