@@ -4,7 +4,7 @@ Ciclo DevOps completo per una web app: dall'ambiente locale al deploy pubblico, 
 
 Progetto del modulo **22. DevOps** del Master start2impact. Autore: Giuseppe Gerardi.
 
-> **Stato: Fase 3, ambiente Docker completo.** L'intera applicazione si avvia con un comando. La pipeline CI è scritta e provata in locale, ma non ancora eseguita su GitHub. Deploy e monitoraggio sono pianificati.
+> **Stato.** Applicazione, container e CI sono attivi e verificati. Deploy automatico ed error tracking sono implementati e provati in locale, ma non ancora attivi: mancano gli account dei servizi. Il dettaglio è in [Stato dei requisiti](#stato-dei-requisiti).
 
 ## Indice
 
@@ -13,7 +13,9 @@ Progetto del modulo **22. DevOps** del Master start2impact. Autore: Giuseppe Ger
 - [Avvio con Docker](#avvio-con-docker)
 - [Sviluppo senza Docker](#sviluppo-senza-docker)
 - [Test e verifiche](#test-e-verifiche)
-- [Pipeline CI](#pipeline-ci)
+- [Pipeline CI/CD](#pipeline-cicd)
+- [Attivazione del deploy](#attivazione-del-deploy)
+- [Monitoraggio](#monitoraggio)
 - [API del back end](#api-del-back-end)
 - [Architettura](#architettura)
 - [Ambienti](#ambienti)
@@ -23,7 +25,7 @@ Progetto del modulo **22. DevOps** del Master start2impact. Autore: Giuseppe Ger
 - [Struttura del repository](#struttura-del-repository)
 - [Decisioni tecniche](#decisioni-tecniche)
 - [Risoluzione dei problemi](#risoluzione-dei-problemi)
-- [Roadmap](#roadmap)
+- [Stato dei requisiti](#stato-dei-requisiti)
 - [Limiti noti](#limiti-noti)
 
 ## Obiettivi
@@ -140,16 +142,81 @@ Dopo la build, verifica che il front end non contenga la chiave né chiamate dir
 grep -rE "api-key|NYT_API_KEY|api\.nytimes\.com" frontend/dist
 ```
 
-## Pipeline CI
+## Pipeline CI/CD
 
 Il workflow [`ci.yml`](.github/workflows/ci.yml) parte a ogni push su `main` e a ogni pull request verso `main`:
 
-1. **Lint e test**, in parallelo per front end e back end, con controllo delle vulnerabilità gravi nelle dipendenze.
-2. **Container**, solo se il passo precedente riesce: costruisce le immagini, avvia lo stack in modalità mock, prova le rotte e controlla che il front end non contenga riferimenti alla chiave.
+```text
+Ricerca di segreti ─┐
+Lint, test, build ──┴─► Container ─► Staging ─► Production
+                                     (solo push su main)
+```
 
-Se il linting o un test fallisce, la pipeline diventa rossa e i container non vengono costruiti. La CI non usa segreti: quelli per il deploy serviranno dalla Fase 5.
+| Fase | Controlli |
+|---|---|
+| **Ricerca di segreti** | Gitleaks esamina tutta la cronologia Git |
+| **Lint, test, build** | In parallelo per front end e back end, con le vulnerabilità gravi delle dipendenze |
+| **Container** | Build delle immagini, vulnerabilità gravi già risolvibili (Trivy), avvio dello stack in modalità mock, prova delle rotte, assenza della chiave nel front end |
+| **Staging** | Deploy e prova dell'ambiente pubblicato |
+| **Production** | Stessi passi, solo se lo staging ha superato la prova |
 
-[Dependabot](.github/dependabot.yml) propone ogni mese gli aggiornamenti di librerie, immagini base e action con una pull request, verificata dalla stessa pipeline.
+Se una fase fallisce, le successive non partono. Un errore di linting blocca quindi anche il deploy.
+
+Il deploy è descritto in [`deploy.yml`](.github/workflows/deploy.yml), usato per entrambi gli ambienti:
+
+1. chiede a Render di pubblicare il commit e attende che `/health` ne riporti la versione;
+2. compila il front end e lo pubblica su Netlify;
+3. prova le pagine e le API attraverso l'indirizzo pubblico.
+
+**Tornare alla versione precedente:** `git revert <commit>` e push. La pipeline verifica e pubblica la versione ripristinata. In caso di urgenza, Netlify e Render permettono di ripubblicare un deploy precedente dal pannello.
+
+[Dependabot](.github/dependabot.yml) propone ogni mese gli aggiornamenti di librerie, immagini base e action con una pull request, verificata dalla stessa pipeline. Le pull request non ricevono i segreti e non pubblicano nulla.
+
+## Attivazione del deploy
+
+Da fare una sola volta. Tutti i servizi hanno un piano gratuito. Su Render non va inserita una carta: senza, al superamento dei limiti il servizio si sospende e non ci sono addebiti.
+
+1. **Sentry:** crea due progetti, uno React e uno Node.js, e copia i rispettivi DSN.
+2. **Render:** scegli *New → Blueprint* e collega questo repository. [`render.yaml`](render.yaml) crea i due back end e chiede chiave NYT e DSN.
+3. **Netlify:** crea un sito con un deploy manuale, senza collegare il repository: i deploy devono partire solo dalla pipeline. Genera un token personale.
+4. **GitHub**, in *Settings*: crea gli ambienti `staging` e `production`, limitati al ramo `main`, e inserisci questi valori.
+
+| Nome | Tipo | Dove | Valore |
+|---|---|---|---|
+| `NETLIFY_AUTH_TOKEN` | Segreto | Repository | Token personale Netlify |
+| `NETLIFY_SITE_ID` | Segreto | Repository | ID del sito |
+| `SENTRY_DSN_FRONTEND` | Segreto | Repository | DSN del progetto React |
+| `RENDER_DEPLOY_HOOK` | Segreto | Ogni ambiente | Deploy hook del back end corrispondente |
+| `BACKEND_URL` | Variabile | Ogni ambiente | Indirizzo Render, senza `/` finale |
+| `SITE_URL` | Variabile | Ogni ambiente | Indirizzo Netlify, senza `/` finale. In staging: `https://staging--<sito>.netlify.app` |
+| `DEPLOY_ENABLED` | Variabile | Repository | `true`. Con qualsiasi altro valore i deploy sono sospesi |
+
+## Monitoraggio
+
+| Strumento | Cosa rileva | Dove |
+|---|---|---|
+| **UptimeRobot** | Sito o back end irraggiungibile | Controllo ogni 5 minuti del sito e di `/health` del back end di produzione |
+| **Sentry** | Errori JavaScript nel browser ed errori 5xx del back end | Eventi divisi per ambiente e versione |
+| **Log di Render** | Dettaglio delle singole richieste | Pannello del servizio |
+
+A Sentry non arrivano la chiave NYT né il testo cercato: gli errori del server sono inviati senza i dati della richiesta.
+
+### Come interpretare gli alert
+
+| Alert | Significato | Cosa fare |
+|---|---|---|
+| UptimeRobot: sito giù | Netlify non risponde | Controlla l'ultimo deploy e lo stato di Netlify |
+| UptimeRobot: solo `/health` giù | Le pagine si aprono ma le notizie non arrivano | Controlla log e ore residue su Render |
+| UptimeRobot: tornato attivo | Il problema è rientrato | Confronta la durata con i deploy: un'interruzione breve può essere un riavvio |
+| Sentry: `INTERNAL_ERROR` | Errore nel nostro codice | Leggi lo stack trace. Se è comparso con l'ultima versione, torna alla precedente |
+| Sentry: `NYT_KEY_REJECTED`, `NYT_KEY_MISSING` | Chiave revocata o non configurata | Aggiorna `NYT_API_KEY` su Render |
+| Sentry: `NYT_RATE_LIMITED` | Limite di richieste raggiunto | Attendi. Se si ripete, aumenta `CACHE_TTL_SECONDS` |
+| Sentry: `NYT_TIMEOUT`, `NYT_UNREACHABLE`, `NYT_ERROR`, `NYT_BAD_RESPONSE` | Problema del NYT | Un evento isolato non richiede interventi. Se continua, controlla lo stato del NYT |
+
+### Simulare un errore
+
+- **Back end:** apri `/api/debug/error` nell'ambiente di staging. La route risponde 500 e l'evento compare in Sentry. In produzione non esiste.
+- **Front end:** nella console del browser esegui `setTimeout(() => { throw new Error('Errore simulato') })`.
 
 ## API del back end
 
@@ -171,17 +238,6 @@ Gli articoli hanno sempre lo stesso formato: `title`, `url`, `abstract`, `byline
 
 ## Architettura
 
-Flusso di rilascio previsto:
-
-```text
-Pull request ──► CI ──► anteprima (staging)
-
-Push su main ──► CI: linting ─► test ─► build dei container
-                      │
-                      ├─ errore ──► pipeline rossa, nessun deploy
-                      └─ ok ──────► deploy back end ─► deploy front end (production)
-```
-
 Flusso di una richiesta in produzione:
 
 ```text
@@ -194,29 +250,33 @@ Sentry      ◄── errori di front end e back end
 Scelte principali:
 
 - **Continuous deployment:** la traccia chiede che ogni push valido su `main` arrivi in produzione senza interventi manuali. Non è quindi prevista un'approvazione prima del rilascio.
-- **Deploy avviato solo da GitHub Actions:** i deploy automatici di Netlify e Render saranno disattivati, perché partirebbero anche con la CI fallita.
+- **Deploy avviato solo da GitHub Actions:** i deploy automatici di Netlify e Render sono esclusi, perché partirebbero anche con la CI fallita.
+- **Staging come passaggio obbligato:** ogni versione viene pubblicata e provata lì prima di arrivare in produzione.
 - **Percorso `/api` uguale in ogni ambiente:** il front end non deve conoscere l'indirizzo del back end e la chiave API non raggiunge il browser.
 
 ## Ambienti
 
-| Ambiente | Scopo | Realizzazione prevista | Attivazione |
+| Ambiente | Scopo | Realizzazione | Attivazione |
 |---|---|---|---|
 | **Development** | Sviluppo e debug | Docker Compose sul computer locale, con front end e back end | Manuale |
-| **Staging** | Verifica prima del rilascio | Anteprima Netlify con URL temporaneo | Pull request verso `main` |
-| **Production** | Applicazione pubblica | Front end su Netlify, back end su Render | Push su `main` con CI superata |
+| **Staging** | Prova della versione prima del rilascio | Anteprima Netlify a indirizzo fisso e back end Render dedicato | Push su `main` con CI superata |
+| **Production** | Applicazione pubblica | Sito Netlify e back end Render | Automatica, dopo la prova in staging |
+
+Staging e production hanno back end, segreti e indirizzi distinti. Condividono il codice, gli account e la fonte delle notizie.
 
 ## Strumenti e motivazioni
 
-Sono tutti presentati nel corso, salvo Oxlint e Vitest, che facevano già parte dell'applicazione.
+Sono quasi tutti presentati nel corso. Oxlint e Vitest facevano già parte dell'applicazione.
 
 | Ambito | Strumento | Motivazione |
 |---|---|---|
 | CI/CD | GitHub Actions | Il codice è già su GitHub: nessuna infrastruttura da gestire e segreti integrati. GitLab CI richiederebbe una seconda piattaforma |
 | Container | Docker, Nginx, Docker Compose | Ambiente riproducibile; Nginx serve i file statici, Compose avvia l'intero stack |
-| Front end | Netlify | Anteprime per lo staging, rollback immediato e supporto al routing delle single page application. GitHub Pages non offre anteprime e richiede un adattamento per il routing |
-| Back end | Node.js con Express, su Render | Stesso linguaggio del front end; Render esegue applicazioni server e ha un piano gratuito |
+| Front end | Netlify | Anteprime a indirizzo fisso per lo staging, inoltro di `/api` al back end, rollback immediato e supporto al routing delle single page application. GitHub Pages non offre né anteprime né inoltro |
+| Back end | Node.js con Express, su Render | Stesso linguaggio del front end; Render esegue la stessa immagine Docker provata in locale e ha un piano gratuito |
 | Qualità | Oxlint, Vitest | Già previsti dall'applicazione: nessuno strumento da aggiungere |
-| Dipendenze | Dependabot | Integrato in GitHub, segnala le librerie vulnerabili |
+| Dipendenze | Dependabot | Integrato in GitHub, propone gli aggiornamenti |
+| Sicurezza | Gitleaks, Trivy | Cercano segreti nella cronologia e vulnerabilità nelle immagini. Non fanno parte del corso: coprono due controlli che lint e test non fanno, senza account né costi |
 | Uptime | UptimeRobot | Controlla il servizio dall'esterno e avvisa via email |
 | Errori | Sentry | Raccoglie gli errori con stack trace e contesto |
 
@@ -231,14 +291,14 @@ Regole valide fin dal primo commit:
 3. Nessun segreto entra nel front end o in un'immagine Docker: le variabili `VITE_*` finiscono nel codice pubblico.
 4. Ogni segreto ha i permessi minimi necessari. Se viene esposto, va revocato e rigenerato: cancellarlo da un commit non basta.
 
-| Segreto | Uso | Dove sarà conservato |
+| Segreto | Uso | Dove si conserva |
 |---|---|---|
 | Chiave API NYT | Back end | `.env` in locale, variabili d'ambiente di Render in produzione |
-| Token e ID del sito Netlify | Deploy del front end (Fase 5) | GitHub Secrets |
-| Deploy hook di Render | Deploy del back end (Fase 5) | GitHub Secrets |
-| DSN di Sentry | Invio degli errori (Fase 6) | `.env` in locale, GitHub Secrets e variabili d'ambiente di Render |
+| Token e ID del sito Netlify | Deploy del front end | GitHub Secrets |
+| Deploy hook di Render | Deploy del back end | GitHub Secrets |
+| DSN di Sentry | Invio degli errori | `.env` in locale, GitHub Secrets e variabili d'ambiente di Render |
 
-Il DSN del front end sarà visibile nel codice pubblico: identifica il progetto Sentry a cui inviare gli errori e non dà accesso ai dati. Resta comunque fuori dal repository, come indicato nel corso.
+Il DSN del front end è visibile nel codice pubblico: identifica il progetto Sentry a cui inviare gli errori e non dà accesso ai dati. Resta comunque fuori dal repository, come indicato nel corso.
 
 Verifica che `.env` non sia mai stato committato (nessun output significa nessun commit):
 
@@ -254,36 +314,39 @@ git check-ignore -v .env
 
 ## Configurazione
 
-Le prime cinque variabili configurano il back end, che le controlla all'avvio e si ferma se un valore non è valido. Le ultime due riguardano solo Docker Compose.
+Le prime sei variabili configurano il back end, che le controlla all'avvio e si ferma se un valore non è valido. Le ultime due riguardano solo Docker Compose.
 
 | Variabile | Predefinito | Development | Staging | Production |
 |---|---|---|---|---|
 | `APP_ENV` | `development` | `development` | `staging` | `production` |
 | `NYT_API_KEY` | nessuno | `.env` locale | Pannello Render | Pannello Render |
 | `PORT` | `3000` | `3000`, fissa nei container | Assegnata da Render | Assegnata da Render |
+| `SENTRY_DSN` | nessuno: invio disattivato | `.env` locale, facoltativo | Pannello Render | Pannello Render |
 | `NYT_TIMEOUT_MS` | `6000` | Predefinito | Predefinito | Predefinito |
 | `CACHE_TTL_SECONDS` | `300` | Predefinito | Predefinito | Predefinito |
 | `WEB_PORT` | `8080` | Porta dell'app sul computer | Non usata | Non usata |
 | `DOCKER_SUBNET` | `10.89.42.0/28` | Rete interna dei container | Non usata | Non usata |
 
-La colonna Staging vale per un back end dedicato. Finché le anteprime usano quello di produzione (vedi [Limiti noti](#limiti-noti)), l'ambiente dichiarato da `/health` è `production`.
-
 ## Struttura del repository
 
 ```text
 prj_DevOps/
-├── .github/                  pipeline CI e Dependabot
+├── .github/                  pipeline CI/CD e Dependabot
 ├── backend/
-│   ├── src/                  server, configurazione, cache e client NYT
+│   ├── src/                  server, configurazione, cache, client NYT e monitoraggio
 │   ├── dev/                  NYT finto, per i test e per l'uso senza chiave
 │   ├── tests/                test automatici
 │   └── Dockerfile
 ├── frontend/
-│   ├── public/               file statici e regola di routing per Netlify
+│   ├── public/               file statici
 │   ├── src/                  pagine, componenti, stato e client del back end, con i test
 │   ├── nginx.conf            file statici e inoltro verso il back end
 │   └── Dockerfile
-├── scripts/smoke-test.sh     verifica dello stack avviato, in locale e nella CI
+├── scripts/
+│   ├── smoke-test.sh         prova di un ambiente avviato, locale o pubblicato
+│   ├── deploy-backend.sh     deploy su Render con attesa della nuova versione
+│   └── prepare-netlify.sh    regole di Netlify per l'ambiente scelto
+├── render.yaml               definizione dei due back end su Render
 ├── docker-compose.yml        stack completo
 ├── docker-compose.mock.yml   variante con dati finti
 └── .env.example              nomi delle variabili, senza valori reali
@@ -300,6 +363,9 @@ prj_DevOps/
 | Cache in memoria per 5 minuti | Riduce le richieste senza aggiungere un database. Se il NYT non risponde, restituisce gli ultimi dati noti |
 | `/health` non controlla il NYT | Un guasto del NYT non deve risultare come un nostro disservizio, né consumare richieste |
 | Log senza testo cercato e senza URL del NYT | Il NYT vuole la chiave nell'URL: registrarlo la esporrebbe |
+| Il front end attende un back end sospeso | Render impiega circa un minuto a ripartire, ma Netlify interrompe le richieste dopo 26 secondi: il front end riprova per 90 secondi e avvisa l'utente |
+| Sentry senza integrazioni automatiche nel back end | Registrano anche le richieste in uscita, e l'URL del NYT contiene la chiave |
+| Source map pubbliche | Sentry mostra il codice originale senza un altro segreto. Il repository è già pubblico |
 | Nginx davanti al back end | Il browser usa un solo indirizzo, come in produzione: niente CORS e back end non esposto |
 | Immagine `nginx` ufficiale, configurata senza root | È quella del corso ed è aggiornata più spesso della variante `nginx-unprivileged`, che al momento della scelta conteneva vulnerabilità già corrette |
 | Node.js 24 invece della versione 20 degli esempi del corso | Le versioni di Vitest e jsdom in uso non supportano Node.js 20 |
@@ -324,23 +390,24 @@ Difetti dell'applicazione originale corretti durante l'integrazione:
 
 `docker compose config` mostra anche il valore della chiave: non condividerne l'output.
 
-## Roadmap
+## Stato dei requisiti
 
-Ogni fase viene verificata e approvata prima di passare alla successiva.
-
-| Fase | Contenuto | Completata quando |
+| Requisito | Stato | Prova |
 |---|---|---|
-| **1. Base** *(completata)* | Repository, regole sui segreti, README di pianificazione | `.env` è escluso prima del primo commit e il README copre lo step di esplorazione |
-| **2. Applicazione** *(completata)* | Front end integrato, back end minimo | Linting e test superati, nessuna chiave nel front end |
-| **3. Container** *(completata)* | Dockerfile, `docker-compose.yml`, comandi documentati | L'intera applicazione si avvia in locale con un comando |
-| **4. Segreti e CI** | GitHub Secrets, pipeline con linting, test e build | Una run fallita per il linting e una riuscita; nessun segreto nei log |
-| **5. CD** | Deploy automatico, anteprime, URL pubblico | Un push su `main` aggiorna la produzione senza interventi |
-| **6. Monitoraggio** | UptimeRobot, Sentry, guida agli alert | Monitor attivo ed errore simulato registrato |
-| **7. Consegna** | Prova di rollback, README finale, presentazione PDF | Link, screenshot e motivazioni completi e verificati |
+| Esplorazione, tre ambienti, scelta degli strumenti | Documentato | Questo README |
+| Dockerfile e Docker Compose | Verificato in locale e su GitHub | Fase *Container* della pipeline |
+| `.env` mai committato | Verificato | Gitleaks e comandi in [Gestione dei segreti](#gestione-dei-segreti) |
+| Pipeline CI a ogni push su `main` | Verificata su GitHub | [Prima run riuscita](https://github.com/GG-script-code/prj_DevOps/actions/runs/51051432266) |
+| Pipeline rossa se il linting fallisce | Verificato in locale | Da ripetere su GitHub |
+| GitHub Secrets | Da configurare | [Attivazione del deploy](#attivazione-del-deploy) |
+| Deploy automatico e URL pubblico | Implementato, non attivo | Script provati con servizi simulati |
+| Error tracking | Implementato, non attivo | Eventi verificati con un server di ricezione locale |
+| Uptime monitor | Da configurare | Richiede l'URL pubblico |
+| Presentazione PDF | Da preparare | Richiede gli screenshot dei servizi attivi |
 
 ## Limiti noti
 
-- **Render, piano gratuito:** il servizio si sospende dopo 15 minuti senza traffico e impiega circa un minuto a ripartire. L'effetto sull'applicazione sarà verificato nella Fase 5.
-- **Netlify, piano gratuito:** ogni deploy in produzione consuma parte dei crediti mensili. Le prove si faranno sulle anteprime.
-- **Staging parziale:** le anteprime riguardano il front end e useranno il back end di produzione. È accettabile perché il back end legge soltanto notizie e non salva dati.
+- **Render, piano gratuito:** il servizio si sospende dopo 15 minuti senza traffico. I controlli di UptimeRobot tengono attivo quello di produzione. Le ore gratuite sono 750 al mese, condivise: un mese intero ne usa 744, quindi lo staging deve restare attivo solo durante le prove e non va monitorato.
+- **Netlify, piano gratuito:** 300 crediti al mese e 15 per ogni deploy in produzione, cioè circa 20 rilasci. Conviene raggruppare i commit in un solo push.
+- **Dipendenza dal NYT:** la prova dopo il deploy richiede notizie reali. Se il NYT non risponde, la pipeline fallisce anche con il codice corretto e va rilanciata.
 - **Limite di richieste del NYT:** la cache riduce le chiamate, ma ricerche sempre diverse possono esaurire la quota. In quel caso l'app invita a riprovare.
