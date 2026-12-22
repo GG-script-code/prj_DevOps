@@ -1,0 +1,96 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 2rem;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 2rem;
+}
+
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-bottom: 1.5rem;
+  border-bottom: 1px solid #e2e2e2;
+}
+
+/* Hero: 8 colonne */
+.skeleton.hero {
+  grid-column: span 8;
+}
+
+/* Sidebar: 4 colonne, 2 elementi impilati */
+.side {
+  grid-column: span 4;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+/* Card: 4 colonne ciascuna */
+.skeleton.card {
+  grid-column: span 4;
+}
+
+.image,
+.title,
+.titleShort,
+.text {
+  background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s infinite;
+  border-radius: 2px;
+}
+
+.skeleton.hero .image {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
+
+.skeleton.card .image {
+  width: 100%;
+  aspect-ratio: 3 / 2;
+}
+
+.title {
+  height: 1.5rem;
+  width: 90%;
+}
+
+.skeleton.hero .title {
+  height: 2.5rem;
+}
+
+.titleShort {
+  height: 1.5rem;
+  width: 60%;
+}
+
+.text {
+  height: 1rem;
+  width: 100%;
+}
+
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@media (max-width: 1024px) {
+  .skeleton.hero { grid-column: span 12; }
+  .side { grid-column: span 12; }
+  .skeleton.card { grid-column: span 6; }
+}
+
+@media (max-width: 768px) {
+  .grid {
+    grid-template-columns: 1fr;
+    padding: 1rem;
+  }
+  .skeleton.hero,
+  .side,
+  .skeleton.card {
+    grid-column: span 1;
+  }
+}
