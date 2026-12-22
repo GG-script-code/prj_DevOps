@@ -4,17 +4,22 @@ Ciclo DevOps completo per una web app: dall'ambiente locale al deploy pubblico, 
 
 Progetto del modulo **22. DevOps** del Master start2impact. Autore: Giuseppe Gerardi.
 
-> **Stato: Fase 1, base e pianificazione.** Il repository contiene solo questo documento e le regole di esclusione dei file. Applicazione, container, pipeline e monitoraggio descritti qui sotto sono pianificati, non ancora realizzati.
+> **Stato: Fase 2, applicazione integrata.** Front end e back end funzionano in locale. Container, pipeline, deploy e monitoraggio sono pianificati, non ancora realizzati.
 
 ## Indice
 
 - [Obiettivi](#obiettivi)
 - [Applicazione di riferimento](#applicazione-di-riferimento)
-- [Architettura proposta](#architettura-proposta)
+- [Avvio locale](#avvio-locale)
+- [Test e verifiche](#test-e-verifiche)
+- [API del back end](#api-del-back-end)
+- [Architettura](#architettura)
 - [Ambienti](#ambienti)
 - [Strumenti e motivazioni](#strumenti-e-motivazioni)
 - [Gestione dei segreti](#gestione-dei-segreti)
+- [Configurazione](#configurazione)
 - [Struttura del repository](#struttura-del-repository)
+- [Decisioni tecniche](#decisioni-tecniche)
 - [Roadmap](#roadmap)
 - [Limiti noti](#limiti-noti)
 
@@ -28,23 +33,82 @@ Progetto del modulo **22. DevOps** del Master start2impact. Autore: Giuseppe Ger
 
 ## Applicazione di riferimento
 
-> **Proposta da formalizzare.** L'applicazione non è presente in questo repository. Sarà resa disponibile qui solo dopo aver definito e autorizzato la modalità con cui farlo.
+**NYT News Reader** mostra le notizie del New York Times, permette di sfogliarle per sezione (mondo, tecnologia, scienza, arte) e di cercare articoli.
 
-La candidata è **NYT News Reader**, una single page application sviluppata durante il Master con React e Vite.
+- **Front end:** single page application in React, compilata da Vite in file statici.
+- **Back end:** piccolo server Express che chiama le API del NYT con la chiave personale e restituisce al browser solo gli articoli.
 
-**Come funziona, in breve:** mostra le notizie del New York Times, permette di sfogliarle per sezione (mondo, tecnologia, scienza, arte) e di cercare articoli. I dati arrivano dalle API pubbliche del NYT, che richiedono una chiave personale.
+**Perché è adatta a questo progetto:** ha una fase di build, quindi un artefatto da pubblicare; ha linting e test da eseguire nella CI; usa una chiave API, quindi un segreto reale da proteggere.
 
-**Perché è adatta a questo progetto:**
+**Provenienza:** il front end deriva da [nyt-news-reader-react](https://github.com/GG-script-code/nyt-news-reader-react) (commit `308d157`), sviluppato dallo stesso autore per il modulo React del Master. Il back end è stato scritto per questo progetto. Le notizie sono © The New York Times Company e l'app ne indica la fonte in fondo a ogni pagina.
 
-- ha una vera fase di build, quindi un artefatto da produrre e pubblicare;
-- prevede già linting e test automatici da eseguire nella CI;
-- usa una chiave API, quindi un segreto reale da proteggere.
+## Avvio locale
 
-**Cosa manca:** un back end. La traccia lo richiede nell'ambiente Docker Compose. Qui avrebbe un compito preciso: chiamare le API del NYT al posto del browser, così la chiave resta sul server. In un front end statico, infatti, tutto ciò che entra nella build è leggibile da chiunque.
+Requisiti: Node.js 24 o superiore. Per le notizie reali serve anche una [chiave API del NYT](https://developer.nytimes.com/get-started), gratuita.
 
-## Architettura proposta
+Installa le dipendenze, dalla cartella principale:
 
-Flusso di rilascio:
+```bash
+npm ci --prefix backend
+npm ci --prefix frontend
+```
+
+**Senza chiave, con dati finti.** In un primo terminale avvia il back end:
+
+```bash
+npm run dev:mock --prefix backend
+```
+
+**Con le notizie reali.** Crea invece il file `.env`, inserisci la chiave in `NYT_API_KEY` e avvia il back end:
+
+```bash
+cp .env.example .env
+npm run dev --prefix backend
+```
+
+In un secondo terminale avvia il front end, poi apri `http://localhost:5173`:
+
+```bash
+npm run dev --prefix frontend
+```
+
+## Test e verifiche
+
+| Comando | Front end | Back end |
+|---|---|---|
+| Linting | `npm run lint --prefix frontend` | `npm run lint --prefix backend` |
+| Test | `npm test --prefix frontend` | `npm test --prefix backend` |
+| Build | `npm run build --prefix frontend` | Non necessaria |
+
+Il linting fallisce anche con un solo avviso. I test non usano la rete né la chiave: quelli del back end avviano il server vero e lo collegano a un NYT finto locale.
+
+Dopo la build, verifica che il front end non contenga la chiave né chiamate dirette al NYT (nessun output significa verifica superata):
+
+```bash
+grep -rE "api-key|NYT_API_KEY|api\.nytimes\.com" frontend/dist
+```
+
+## API del back end
+
+| Route | Risposta |
+|---|---|
+| `GET /health` | Stato del servizio, ambiente e presenza della chiave (non il suo valore). Non chiama il NYT |
+| `GET /api/news/:section` | Articoli di `home`, `world`, `technology`, `science` o `arts` |
+| `GET /api/search?q=testo` | Articoli trovati, con un testo di 1-100 caratteri |
+
+Gli articoli hanno sempre lo stesso formato: `title`, `url`, `abstract`, `byline`, `section`, `imageUrl`. Gli errori hanno la forma `{ "error": { "code", "message" } }`:
+
+| Stato | Codice | Significato |
+|---|---|---|
+| 400 | `INVALID_QUERY` | Testo di ricerca assente o troppo lungo |
+| 404 | `SECTION_NOT_FOUND`, `NOT_FOUND` | Sezione o percorso inesistente |
+| 502 | `NYT_KEY_REJECTED`, `NYT_ERROR`, `NYT_UNREACHABLE`, `NYT_BAD_RESPONSE` | Chiave rifiutata o NYT non utilizzabile |
+| 503 | `NYT_KEY_MISSING`, `NYT_RATE_LIMITED` | Chiave non configurata o limite di richieste raggiunto |
+| 504 | `NYT_TIMEOUT` | Il NYT non ha risposto in tempo |
+
+## Architettura
+
+Flusso di rilascio previsto:
 
 ```text
 Pull request ──► CI ──► anteprima (staging)
@@ -80,7 +144,7 @@ Scelte principali:
 
 ## Strumenti e motivazioni
 
-Sono tutti presentati nel corso, salvo Oxlint e Vitest, che fanno già parte dell'applicazione candidata.
+Sono tutti presentati nel corso, salvo Oxlint e Vitest, che facevano già parte dell'applicazione.
 
 | Ambito | Strumento | Motivazione |
 |---|---|---|
@@ -107,9 +171,9 @@ Regole valide fin dal primo commit:
 | Segreto | Uso | Dove sarà conservato |
 |---|---|---|
 | Chiave API NYT | Back end | `.env` in locale, variabili d'ambiente di Render in produzione |
-| Token e ID del sito Netlify | Deploy del front end | GitHub Secrets |
-| Deploy hook di Render | Deploy del back end | GitHub Secrets |
-| DSN di Sentry | Invio degli errori | `.env` in locale, GitHub Secrets e variabili d'ambiente di Render |
+| Token e ID del sito Netlify | Deploy del front end (Fase 5) | GitHub Secrets |
+| Deploy hook di Render | Deploy del back end (Fase 5) | GitHub Secrets |
+| DSN di Sentry | Invio degli errori (Fase 6) | `.env` in locale, GitHub Secrets e variabili d'ambiente di Render |
 
 Il DSN del front end sarà visibile nel codice pubblico: identifica il progetto Sentry a cui inviare gli errori e non dà accesso ai dati. Resta comunque fuori dal repository, come indicato nel corso.
 
@@ -125,17 +189,53 @@ Verifica che `.env` sia ignorato (il comando mostra la regola applicata):
 git check-ignore -v .env
 ```
 
-## Struttura del repository
+## Configurazione
 
-Contenuto attuale:
+Le variabili servono solo al back end, che le controlla all'avvio e si ferma se un valore non è valido.
+
+| Variabile | Predefinito | Development | Staging | Production |
+|---|---|---|---|---|
+| `APP_ENV` | `development` | `development` | `staging` | `production` |
+| `NYT_API_KEY` | nessuno | `.env` locale | Pannello Render | Pannello Render |
+| `PORT` | `3000` | `3000` | Assegnata da Render | Assegnata da Render |
+| `NYT_TIMEOUT_MS` | `6000` | Predefinito | Predefinito | Predefinito |
+| `CACHE_TTL_SECONDS` | `300` | Predefinito | Predefinito | Predefinito |
+
+La colonna Staging vale per un back end dedicato. Finché le anteprime usano quello di produzione (vedi [Limiti noti](#limiti-noti)), l'ambiente dichiarato da `/health` è `production`.
+
+## Struttura del repository
 
 ```text
 prj_DevOps/
-├── .gitignore    file esclusi dal repository, segreti compresi
-└── README.md     pianificazione e documentazione
+├── .env.example      nomi delle variabili, senza valori reali
+├── frontend/
+│   ├── public/       file statici e regola di routing per Netlify
+│   └── src/          pagine, componenti, stato e client del back end, con i test accanto
+└── backend/
+    ├── src/          server, configurazione, cache e client NYT
+    ├── dev/          NYT finto, per i test e per l'uso senza chiave
+    └── tests/        test automatici
 ```
 
-Cartelle e file di applicazione, container e pipeline saranno aggiunti nella fase che li richiede.
+## Decisioni tecniche
+
+| Decisione | Motivo |
+|---|---|
+| Riutilizzo del front end esistente | La traccia chiede un'app sviluppata nel Master e l'autore è lo stesso: non ci sono vincoli di terzi |
+| Unico repository con `frontend/` e `backend/` | Una sola pipeline e un solo Compose; ogni parte ha le proprie dipendenze e il proprio container |
+| Chiave solo nel back end | Tutto ciò che entra nella build di un front end è pubblico |
+| Conversione dei dati nel back end | Il NYT usa formati diversi per notizie e ricerca: il front end ne gestisce uno solo |
+| Cache in memoria per 5 minuti | Riduce le richieste senza aggiungere un database. Se il NYT non risponde, restituisce gli ultimi dati noti |
+| `/health` non controlla il NYT | Un guasto del NYT non deve risultare come un nostro disservizio, né consumare richieste |
+| Log senza testo cercato e senza URL del NYT | Il NYT vuole la chiave nell'URL: registrarlo la esporrebbe |
+| Node.js 24 invece della versione 20 degli esempi del corso | Le versioni di Vitest e jsdom in uso non supportano Node.js 20 |
+
+Difetti dell'applicazione originale corretti durante l'integrazione:
+
+- la ricerca non partiva, perché un hook React era chiamato in un gestore di eventi;
+- i risultati della ricerca erano letti con i nomi dei campi delle Top Stories;
+- un clic sulla sezione già aperta lasciava la pagina in caricamento;
+- una risposta lenta poteva sostituire quella della sezione scelta dopo.
 
 ## Roadmap
 
@@ -143,8 +243,8 @@ Ogni fase viene verificata e approvata prima di passare alla successiva.
 
 | Fase | Contenuto | Completata quando |
 |---|---|---|
-| **1. Base** *(in corso)* | Repository, regole sui segreti, README di pianificazione | `.env` è escluso prima del primo commit e il README copre lo step di esplorazione |
-| **2. Applicazione** | Scelta formale e modalità di inserimento, back end minimo | Linting e test superati, nessuna chiave nel front end |
+| **1. Base** *(completata)* | Repository, regole sui segreti, README di pianificazione | `.env` è escluso prima del primo commit e il README copre lo step di esplorazione |
+| **2. Applicazione** *(completata)* | Front end integrato, back end minimo | Linting e test superati, nessuna chiave nel front end |
 | **3. Container** | Dockerfile, `docker-compose.yml`, comandi documentati | L'intera applicazione si avvia in locale con un comando |
 | **4. Segreti e CI** | GitHub Secrets, pipeline con linting, test e build | Una run fallita per il linting e una riuscita; nessun segreto nei log |
 | **5. CD** | Deploy automatico, anteprime, URL pubblico | Un push su `main` aggiorna la produzione senza interventi |
@@ -155,4 +255,5 @@ Ogni fase viene verificata e approvata prima di passare alla successiva.
 
 - **Render, piano gratuito:** il servizio si sospende dopo 15 minuti senza traffico e impiega circa un minuto a ripartire. L'effetto sull'applicazione sarà verificato nella Fase 5.
 - **Netlify, piano gratuito:** ogni deploy in produzione consuma parte dei crediti mensili. Le prove si faranno sulle anteprime.
-- **Staging parziale:** le anteprime riguardano il front end e userebbero il back end di produzione. È accettabile perché il back end leggerebbe soltanto notizie e non salverebbe dati.
+- **Staging parziale:** le anteprime riguardano il front end e useranno il back end di produzione. È accettabile perché il back end legge soltanto notizie e non salva dati.
+- **Limite di richieste del NYT:** la cache riduce le chiamate, ma ricerche sempre diverse possono esaurire la quota. In quel caso l'app invita a riprovare.
