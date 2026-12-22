@@ -1,0 +1,10 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "ignorePatterns": ["node_modules", "dist"],
+  "env": { "node": true },
+  "categories": { "correctness": "error", "suspicious": "warn" },
+  "rules": {
+    // Vale per Express 4: Express 5 inoltra da solo gli errori degli handler async
+    "oxc/no-async-endpoint-handlers": "off"
+  }
+}
