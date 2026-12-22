@@ -61,4 +61,3 @@ function App() {
 }
 
 export default App;
-const variabileInutilizzata = 'errore di linting voluto';
