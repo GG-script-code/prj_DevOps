@@ -1,5 +1,5 @@
 # Fase 1: compila il front end. Node.js e dipendenze restano in questa fase.
-FROM node:24-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /app
 # Le dipendenze cambiano meno del codice: copiarle prima sfrutta la cache dei layer
 COPY package.json package-lock.json ./
