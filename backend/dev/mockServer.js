@@ -11,8 +11,15 @@ fakeNyt.listen(0, '127.0.0.1', () => {
     nytApiKey: FAKE_KEY,
     nytBaseUrl: `http://127.0.0.1:${fakeNyt.address().port}`,
   };
-  createApp(config).listen(config.port, (err) => {
+  const server = createApp(config).listen(config.port, (err) => {
     if (err) throw err;
     console.log(`Back end con DATI FINTI sulla porta ${config.port}`);
   });
+
+  for (const signal of ['SIGTERM', 'SIGINT']) {
+    process.on(signal, () => {
+      fakeNyt.close();
+      server.close(() => process.exit(0));
+    });
+  }
 });

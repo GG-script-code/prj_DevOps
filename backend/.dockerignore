@@ -1,0 +1,16 @@
+# Dipendenze e build vengono rigenerate nell'immagine
+node_modules
+dist
+coverage
+
+# Segreti: mai nel contesto di build
+.env
+.env.*
+
+*.log
+Dockerfile
+.dockerignore
+
+# Solo per sviluppo e test
+dev
+tests

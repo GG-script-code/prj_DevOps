@@ -1,0 +1,9 @@
+# Da usare insieme a docker-compose.yml: stessa immagine del back end, ma collegata
+# a un NYT finto. Il codice di prova è montato da fuori e non entra nell'immagine.
+services:
+  backend:
+    command: ["node", "dev/mockServer.js"]
+    environment:
+      NYT_API_KEY: "" # la chiave reale, se presente in .env, qui non serve
+    volumes:
+      - ./backend/dev:/app/dev:ro

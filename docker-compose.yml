@@ -1,0 +1,41 @@
+name: nyt-news-reader
+
+# Restrizioni comuni: nessun privilegio e file system in sola lettura
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  frontend:
+    <<: *hardening
+    build: ./frontend
+    image: nyt-news-reader-frontend:local
+    ports:
+      # Raggiungibile solo da questo computer
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    tmpfs:
+      - /tmp # file temporanei di Nginx
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  # Nessuna porta pubblicata: si raggiunge solo passando dal front end
+  backend:
+    <<: *hardening
+    build: ./backend
+    image: nyt-news-reader-backend:local
+    # Compose legge i valori dal file .env, se esiste
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      NYT_API_KEY: ${NYT_API_KEY:-}
+      NYT_TIMEOUT_MS: ${NYT_TIMEOUT_MS:-}
+      CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-}
+
+# Intervallo esplicito e piccolo: Docker ne ha pochi predefiniti e, con molti progetti
+# sullo stesso computer, può esaurirli
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${DOCKER_SUBNET:-10.89.42.0/28}
