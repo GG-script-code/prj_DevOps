@@ -1,0 +1,28 @@
+# Segreti e variabili d'ambiente: mai nel repository.
+# Fa eccezione .env.example, che contiene solo nomi e segnaposto.
+.env
+.env.*
+!.env.example
+
+# Chiavi e certificati
+*.pem
+*.key
+
+# Dipendenze (reinstallate da npm)
+node_modules/
+
+# File generati da build e test
+dist/
+coverage/
+
+# Stato locale della CLI di Netlify
+.netlify/
+
+# Log
+*.log
+
+# Sistema operativo ed editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
